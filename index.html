@@ -2808,6 +2808,7 @@ function plAr(n, key) {
 /* Exact-match dictionary (English text, trimmed → Arabic) */
 const AR = {
   // cloud accounts + sync
+  'Logging out…': 'جارٍ تسجيل الخروج…',
   'Sign-ups are very busy right now. Please try again in a few minutes.': 'التسجيل مزدحم جدًا الآن. حاول مجددًا بعد بضع دقائق.',
   'Use a password of 72 characters or fewer.': 'استخدم كلمة مرور من 72 حرفًا أو أقل.',
   'Too many accounts were created from this network recently. Please try again in an hour.': 'أُنشئت حسابات كثيرة من هذه الشبكة مؤخرًا. حاول مجددًا بعد ساعة.',
@@ -3291,7 +3292,7 @@ function userFrom(u) {
 /* ---- cloud sync ---- */
 const dirtyKey = () => STORE_KEY + '.dirty';     // set while local changes have not reached the server
 const syncedKey = () => STORE_KEY + '.synced';   // server updated_at of the copy we hold
-let pushTimer = null, pushing = false, syncWarned = false;
+let pushTimer = null, pushing = false, syncWarned = false, loggingOut = false;
 
 function markDirty() { if (STORE_KEY) kv.set('local', dirtyKey(), String(Date.now())); }
 function queueCloudSave() {
@@ -3299,8 +3300,9 @@ function queueCloudSave() {
   markDirty();
   clearTimeout(pushTimer); pushTimer = setTimeout(pushCloud, 800);
 }
-async function pushCloud() {
+async function pushCloud(force) {
   if (!currentUser || !sb || !STORE_KEY) return true;
+  if (loggingOut && !force) return false;   // logout does its own final save
   if (pushing) { clearTimeout(pushTimer); pushTimer = setTimeout(pushCloud, 500); return false; }
   const stamp = kv.get('local', dirtyKey());
   if (!stamp) return true;
@@ -3388,7 +3390,7 @@ function b64urlToBytes(s) {
 }
 async function getSwReg() {
   if (!('serviceWorker' in navigator)) return null;
-  try { swReg = swReg || await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready; return swReg; }
+  try { swReg = swReg || await navigator.serviceWorker.register('sw.js'); await withTimeout(navigator.serviceWorker.ready, 5000, null); return swReg; }
   catch (e) { console.error('Momentum: service worker failed', e); return null; }
 }
 
@@ -3491,13 +3493,19 @@ actions['push-on'] = async el => {
   } catch (e) { console.error(e); toast('Could not turn on notifications.', 'error'); }
   finally { renderNotify(); }
 };
+/** Resolves with the promise's value, or with `fallback` after `ms` (so cleanup steps can never block). */
+const withTimeout = (promise, ms, fallback) => Promise.race([Promise.resolve(promise).catch(() => fallback), new Promise(r => setTimeout(() => r(fallback), ms))]);
 async function removeDeviceSub() {
-  const sub = notify.sub || (swReg && await swReg.pushManager.getSubscription().catch(() => null));
-  if (!sub) return;
-  const endpoint = sub.endpoint;
-  await sub.unsubscribe().catch(() => {});
-  if (sb) await sb.from('momentum_push_subscriptions').delete().eq('endpoint', endpoint).then(() => {}, () => {});
-  notify.sub = null;
+  try {
+    // Browsers without push (e.g. iPhone Safari outside the Home Screen app) have no pushManager.
+    const pm = swReg && swReg.pushManager;
+    const sub = notify.sub || (pm ? await withTimeout(pm.getSubscription(), 3000, null) : null);
+    notify.sub = null;
+    if (!sub) return;
+    const endpoint = sub.endpoint;
+    await withTimeout(sub.unsubscribe(), 3000, false);
+    if (sb) await withTimeout(sb.from('momentum_push_subscriptions').delete().eq('endpoint', endpoint), 4000, null);
+  } catch (e) { console.error('Momentum: could not remove push subscription', e); }
 }
 actions['push-off'] = async el => { el.disabled = true; await removeDeviceSub(); renderNotify(); toast('Notifications turned off on this device'); };
 actions['push-test'] = async el => {
@@ -3736,11 +3744,25 @@ actions['user-menu'] = el => openMenu(el, [
   { label: 'Log out', icon: 'logout', onClick: () => actions.logout() },
 ]);
 actions.logout = async () => {
-  const name = currentUser && currentUser.name;
-  clearTimeout(pushTimer); await pushCloud();
-  await removeDeviceSub();   // this device should not get the next user's reminders
-  if (sb) await sb.auth.signOut({ scope: 'local' }).catch(() => {});
-  leaveApp(); renderAuth('login', currentUserEmailForLogin);
+  if (loggingOut || !currentUser) return;
+  loggingOut = true;
+  const name = currentUser.name;
+  closeMenu(); closeModal();
+  toast('Logging out…');
+  try {
+    clearTimeout(pushTimer);
+    // Best effort, bounded: finish any save in progress, then save pending changes.
+    for (let i = 0; pushing && i < 30; i++) await new Promise(r => setTimeout(r, 100));
+    await withTimeout(pushCloud(true), 5000, false);
+    clearTimeout(pushTimer);
+    await withTimeout(removeDeviceSub(), 6000, null);   // this device should not get the next user's reminders
+  } catch (e) { console.error('Momentum: logout cleanup failed', e); }
+  // Always end the session locally, even if the network is down.
+  if (sb) await withTimeout(sb.auth.signOut({ scope: 'local' }), 5000, null);
+  try { authStorage.removeItem('momentum.auth.v1'); } catch (e) { /* ignore */ }
+  if (currentUser) leaveApp();
+  renderAuth('login', currentUserEmailForLogin);
+  loggingOut = false;
   toast(name ? `Logged out. See you soon, ${name.split(' ')[0]}.` : 'Logged out');
 };
 let currentUserEmailForLogin = '';
@@ -3783,13 +3805,14 @@ forms['acct-delete'] = async f => {
   const pw = String(new FormData(f).get('pw') || ''), err = $('#da-err');
   const bad = await checkPassword(pw);
   if (bad) { err.textContent = bad === 'Incorrect email or password.' ? 'Incorrect password.' : bad; err.hidden = false; return; }
-  await removeDeviceSub();
+  await withTimeout(removeDeviceSub(), 6000, null);
   const { error } = await sb.rpc('momentum_delete_me').catch(e => ({ error: e }));
   if (error) { err.textContent = authMsg(error); err.hidden = false; return; }
   const email = currentUser.email, k = STORE_KEY;
   clearTimeout(pushTimer);
   [k, k + '.prev', k + '.corrupt', k + '.dirty', k + '.synced'].forEach(x => kv.del('local', x));
-  await sb.auth.signOut({ scope: 'local' }).catch(() => {});
+  await withTimeout(sb.auth.signOut({ scope: 'local' }), 5000, null);
+  try { authStorage.removeItem('momentum.auth.v1'); } catch (e) { /* ignore */ }
   closeModal(); leaveApp(); renderAuth('signup'); toast(`Account ${email} deleted`);
 };
 
@@ -3855,7 +3878,7 @@ async function boot() {
     // Run outside the callback: Supabase calls made inside it can deadlock.
     setTimeout(() => {
       if (event === 'PASSWORD_RECOVERY') { if (!currentUser && session) enterApp(session.user); openRecovery(); }
-      else if (event === 'SIGNED_OUT' && currentUser) { leaveApp(); renderAuth('login', currentUserEmailForLogin); }   // e.g. logged out in another tab
+      else if (event === 'SIGNED_OUT' && currentUser && !loggingOut) { leaveApp(); renderAuth('login', currentUserEmailForLogin); }   // e.g. logged out in another tab
     }, 0);
   });
   const { data } = await sb.auth.getSession().catch(() => ({ data: {} }));
