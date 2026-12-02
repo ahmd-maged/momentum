@@ -105,3 +105,14 @@ select cron.schedule('momentum-push-every-minute', '* * * * *', $$
     timeout_milliseconds := 30000
   );
 $$);
+
+-- ===========================================================================
+-- Sign-up rate limiting (used by the momentum-signup Edge Function)
+-- ===========================================================================
+create table momentum_private.signup_attempts (
+  id bigint generated always as identity primary key,
+  ip text not null,
+  at timestamptz not null default now()
+);
+create index on momentum_private.signup_attempts (ip, at);
+create index on momentum_private.signup_attempts (at);

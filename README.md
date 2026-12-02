@@ -20,6 +20,12 @@ Each signed-in user's workspace is saved to `momentum_state` (debounced ~1s afte
 
 Settings → Calendar gives each user a private, revocable iCalendar link served by the `momentum-calendar` Edge Function. Add it to Google Calendar, Apple Calendar or Outlook as a subscribed calendar; tasks (last 90 days and all future) stay updated automatically.
 
+## Sign-up
+
+Accounts are created by the `momentum-signup` Edge Function (admin API), not by the client-side email sign-up.
+Supabase's built-in mailer only sends a few auth emails per hour per project, so email-confirmation sign-ups failed with `429 email rate limit exceeded` as soon as more than a couple of people registered.
+The function validates input server-side, rate-limits by network (10/hour) and globally (300/hour), serializes concurrent sign-ups for the same email with an advisory lock, and returns clear error codes (`email_exists`, `rate_limited`, `password_too_long`, ...). The client then signs in with the password.
+
 ## Edge Functions
 
 Source in `supabase/functions/`. Both are deployed with JWT verification off and do their own auth: a private token for the calendar, and a cron secret or the user's access token for push.

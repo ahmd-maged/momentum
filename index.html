@@ -2808,6 +2808,12 @@ function plAr(n, key) {
 /* Exact-match dictionary (English text, trimmed → Arabic) */
 const AR = {
   // cloud accounts + sync
+  'Sign-ups are very busy right now. Please try again in a few minutes.': 'التسجيل مزدحم جدًا الآن. حاول مجددًا بعد بضع دقائق.',
+  'Use a password of 72 characters or fewer.': 'استخدم كلمة مرور من 72 حرفًا أو أقل.',
+  'Too many accounts were created from this network recently. Please try again in an hour.': 'أُنشئت حسابات كثيرة من هذه الشبكة مؤخرًا. حاول مجددًا بعد ساعة.',
+  'We could not create your account right now. Please try again in a moment.': 'تعذّر إنشاء حسابك الآن. حاول مجددًا بعد قليل.',
+  'Your account was created. Please log in.': 'تم إنشاء حسابك. يرجى تسجيل الدخول.',
+  'We could not send the email right now because too many emails were sent recently. Please try again in about an hour.': 'تعذّر إرسال البريد الآن لأن رسائل كثيرة أُرسلت مؤخرًا. حاول مجددًا بعد ساعة تقريبًا.',
   'Notifications': 'الإشعارات',
   'Reminders for your tasks and habits, even when Momentum is closed.': 'تذكيرات لمهامك وعاداتك، حتى عندما يكون Momentum مغلقًا.',
   'See your tasks in Google Calendar, Apple Calendar or Outlook.': 'اعرض مهامك في تقويم Google أو تقويم Apple أو Outlook.',
@@ -3608,7 +3614,9 @@ function authMsg(err) {
   if (code === 'invalid_credentials' || m.includes('invalid login')) return 'Incorrect email or password.';
   if (code === 'email_not_confirmed' || m.includes('not confirmed')) return 'Please confirm your email first. Check your inbox for the link.';
   if (code === 'user_already_exists' || m.includes('already registered')) return 'An account with this email already exists. Try logging in.';
-  if (code === 'over_email_send_rate_limit' || code === 'over_request_rate_limit' || m.includes('rate limit')) return 'Too many attempts. Please wait a minute and try again.';
+  if (code === 'over_email_send_rate_limit' || m.includes('email rate limit')) return 'We could not send the email right now because too many emails were sent recently. Please try again in about an hour.';
+  if (code === 'over_request_rate_limit' || m.includes('rate limit')) return 'Too many attempts. Please wait a minute and try again.';
+  if (m.includes('72 characters')) return 'Use a password of 72 characters or fewer.';
   if (code === 'weak_password' || m.includes('password should')) return 'That password is too weak. Use a longer password with a mix of letters, numbers and symbols.';
   if (code === 'same_password') return 'Your new password must be different from the current one.';
   if (m.includes('fetch') || m.includes('network')) return OFFLINE_MSG;
@@ -3641,21 +3649,35 @@ forms.signup = async f => {
   if (!name) { setFieldErr('su-name-err', 'Please enter your name.'); bad = true; }
   if (!validEmail(email)) { setFieldErr('su-email-err', 'Enter a valid email address.'); bad = true; }
   if (pw.length < 8) { setFieldErr('su-pw-err', 'Use at least 8 characters.'); bad = true; }
+  else if (pwTooLong(pw)) { setFieldErr('su-pw-err', 'Use a password of 72 characters or fewer.'); bad = true; }
   else if (pw.toLowerCase() === email || pw.toLowerCase() === name.toLowerCase()) { setFieldErr('su-pw-err', 'Choose a password that is different from your name or email.'); bad = true; }
   if (pw && pw !== pw2) { setFieldErr('su-pw2-err', 'Passwords do not match.'); bad = true; }
   if (bad) { const c = $('.auth-card'); c.classList.remove('shake'); void c.offsetWidth; c.classList.add('shake'); const first = $('.input.invalid', f); first && first.focus(); return; }
   kv.set('local', REMEMBER_KEY, remember ? '1' : '0');
   setBusy(f, true, 'Creating account…');
-  const { data, error } = await sb.auth.signUp({ email, password: pw, options: { data: { name: name.slice(0, 60) }, emailRedirectTo: redirectUrl() } }).catch(e => ({ error: e }));
+  // Accounts are created by the momentum-signup function, so registration never depends on
+  // email delivery (Supabase's built-in mailer is limited to a few emails per hour).
+  let res, body = {};
+  try {
+    res = await fetch(`${SUPABASE_URL}/functions/v1/momentum-signup`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY }, body: JSON.stringify({ email, password: pw, name: name.slice(0, 60) }) });
+    body = await res.json().catch(() => ({}));
+  } catch (e) { setBusy(f, false); setAlert(OFFLINE_MSG); return; }
+  if (!res.ok) {
+    setBusy(f, false);
+    const fieldFor = { invalid_name: 'su-name-err', invalid_email: 'su-email-err', email_exists: 'su-email-err', weak_password: 'su-pw-err', password_too_long: 'su-pw-err' }[body.error];
+    const msg = body.message || (res.status === 429 ? 'Too many accounts were created from this network recently. Please try again in an hour.' : 'We could not create your account right now. Please try again in a moment.');
+    if (fieldFor) { setFieldErr(fieldFor, msg); const c = $('.auth-card'); c.classList.remove('shake'); void c.offsetWidth; c.classList.add('shake'); }
+    else setAlert(msg);
+    return;
+  }
+  const { data, error } = await sb.auth.signInWithPassword({ email, password: pw }).catch(e => ({ error: e }));
   setBusy(f, false);
-  if (error) { setAlert(authMsg(error)); return; }
-  // With email confirmation on, an already-registered email comes back with no identities.
-  if (data.user && Array.isArray(data.user.identities) && !data.user.identities.length) { setFieldErr('su-email-err', 'An account with this email already exists. Try logging in.'); return; }
   kv.set('local', SEEN_KEY, '1');
-  if (!data.session) { renderAuth('login', email, 'Almost done! We sent a confirmation link to your email. Open it, then log in here.'); return; }
+  if (error || !data.session) { renderAuth('login', email, 'Your account was created. Please log in.'); return; }
   enterApp(data.user);
   toast(`Welcome, ${name.split(' ')[0]}!`);
 };
+const pwTooLong = pw => new TextEncoder().encode(pw).length > 72;
 
 /* ---- forgot password: Supabase emails a reset link back to this page ---- */
 actions.forgot = () => {
@@ -3696,6 +3718,7 @@ forms.recover = async f => {
   const fail = m => { err.textContent = m; err.hidden = false; };
   err.hidden = true;
   if (pw.length < 8) return fail('Use at least 8 characters.');
+  if (pwTooLong(pw)) return fail('Use a password of 72 characters or fewer.');
   if (pw !== pw2) return fail('Passwords do not match.');
   setBusy(f, true, 'Saving…');
   const { error } = await sb.auth.updateUser({ password: pw }).catch(e => ({ error: e }));
@@ -3740,6 +3763,7 @@ forms['acct-pass'] = async f => {
   err.hidden = true;
   if (!old || !pw) return fail('Fill in your current and new password.');
   if (pw.length < 8) return fail('The new password needs at least 8 characters.');
+  if (pwTooLong(pw)) return fail('Use a password of 72 characters or fewer.');
   if (pw !== pw2) return fail('The new passwords do not match.');
   const bad = await checkPassword(old);
   if (bad) return fail(bad === 'Incorrect email or password.' ? 'Your current password is incorrect.' : bad);
