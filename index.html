@@ -6,6 +6,11 @@
 <title>Momentum</title>
 <meta name="description" content="Momentum: a daily planner, habit tracker and productivity dashboard that syncs across your devices.">
 <meta name="theme-color" content="#f6f6f4">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Momentum">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%234f46e5'/%3E%3Cpath d='M9 16.5l4.5 4.5L23 11.5' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- Inter is optional: if it can't load (offline / file://), the system font stack is used. -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&family=Noto+Sans+Arabic:wght@400..700&display=swap" media="print" onload="this.media='all'">
@@ -2422,6 +2427,16 @@ PAGES.settings = {
           <select class="select" style="width:auto;min-width:180px" aria-label="Default category" data-change="default-cat">${S.categories.map(c => `<option value="${esc(c.id)}" ${S.settings.defaultCategory === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
       </section>
 
+      <section class="card card-pad" aria-label="Notifications">
+        <h2>Notifications</h2><p class="muted" style="margin:var(--s1) 0 var(--s2)">Reminders for your tasks and habits, even when Momentum is closed.</p>
+        <div id="notify-body"></div>
+      </section>
+
+      <section class="card card-pad" aria-label="Calendar">
+        <h2>Calendar</h2><p class="muted" style="margin:var(--s1) 0 var(--s2)">See your tasks in Google Calendar, Apple Calendar or Outlook.</p>
+        <div id="cal-body"></div>
+      </section>
+
       <section class="card card-pad" aria-label="Categories">
         <h2>Task categories</h2><p class="muted" style="margin:var(--s1) 0 var(--s3)">Rename, recolor, add or remove categories. Tasks in a removed category move to “Other”.</p>
         <div>${S.categories.map(c => `<div class="cat-row"><input type="color" value="${esc(c.color)}" aria-label="Color for ${esc(c.name)}" data-change="cat-color" data-id="${esc(c.id)}" style="width:32px;height:32px;padding:0;border:0;background:none;cursor:pointer;flex:none">
@@ -2436,15 +2451,16 @@ PAGES.settings = {
       <section class="card card-pad" aria-label="How the score works"><h2 style="margin-bottom:var(--s3)">How the productivity score works</h2>${scoreExplainHTML()}</section>
 
       <section class="card card-pad" aria-label="Data">
-        <h2>Your data</h2><p class="muted" style="margin:var(--s1) 0">Everything lives in this browser (about ${sz} KB). Use a backup to move it to another browser or computer.</p>
+        <h2>Your data</h2><p class="muted" style="margin:var(--s1) 0">Your data is synced to your account (about ${sz} KB). Export a backup to keep your own copy.</p>
         <div class="set-row"><div class="sr-text"><b>Export backup</b><span>Download all tasks, habits, history and reviews as JSON.${S.meta.lastExport ? ' Last export: ' + esc(new Date(S.meta.lastExport).toLocaleString(L)) + '.' : ''}</span></div><button class="btn" type="button" data-action="export-data">${icon('download', 'sm')}Export</button></div>
         <div class="set-row"><div class="sr-text"><b>Import backup</b><span>Replace current data with a previously exported file. You will be asked to confirm.</span></div><button class="btn" type="button" data-action="import-data">${icon('upload', 'sm')}Import</button><input type="file" id="import-file" accept="application/json,.json" hidden data-change="import-file"></div>
         <div class="set-row"><div class="sr-text"><b>Starter habits</b><span>Add ready-made habits for English, study, design and fitness.</span></div><button class="btn" type="button" data-action="starter-habits">${icon('sparkle', 'sm')}Choose habits</button></div>
-        <div class="set-row"><div class="sr-text"><b style="color:var(--danger)">Reset all data</b><span>Permanently delete everything stored in this browser.</span></div><button class="btn danger" type="button" data-action="reset-data">${icon('reset', 'sm')}Reset</button></div>
+        <div class="set-row"><div class="sr-text"><b style="color:var(--danger)">Reset all data</b><span>Permanently delete all your tasks, habits and reviews.</span></div><button class="btn danger" type="button" data-action="reset-data">${icon('reset', 'sm')}Reset</button></div>
       </section>
     </div>`;
   },
 };
+PAGES.settings.after = () => { renderNotify(); loadNotify(); };
 actions['set-theme'] = el => { S.settings.theme = el.dataset.v; save(); render(); };
 actions['set-weekstart'] = el => { S.settings.weekStart = +el.dataset.v; save(); render(); toast(`Weeks now start on ${{ 0: 'Sunday', 1: 'Monday', 6: 'Saturday' }[+el.dataset.v]}`); };
 changes['default-cat'] = el => { S.settings.defaultCategory = el.value; save(); toast('Default category updated'); };
@@ -2792,6 +2808,56 @@ function plAr(n, key) {
 /* Exact-match dictionary (English text, trimmed → Arabic) */
 const AR = {
   // cloud accounts + sync
+  'Notifications': 'الإشعارات',
+  'Reminders for your tasks and habits, even when Momentum is closed.': 'تذكيرات لمهامك وعاداتك، حتى عندما يكون Momentum مغلقًا.',
+  'See your tasks in Google Calendar, Apple Calendar or Outlook.': 'اعرض مهامك في تقويم Google أو تقويم Apple أو Outlook.',
+  'Push notifications on this device': 'الإشعارات على هذا الجهاز',
+  'On. Reminders arrive even when Momentum is closed.': 'مفعّلة. تصلك التذكيرات حتى عندما يكون Momentum مغلقًا.',
+  'Off. Turn on to get reminders even when Momentum is closed.': 'متوقفة. فعّلها لتصلك التذكيرات حتى عندما يكون Momentum مغلقًا.',
+  'Turn on': 'تفعيل',
+  'Turn off': 'إيقاف',
+  'Send test': 'إرسال تجربة',
+  'Task reminders': 'تذكيرات المهام',
+  'For tasks that have a time.': 'للمهام التي لها وقت محدد.',
+  'At start time': 'عند وقت البدء',
+  '5 min before': 'قبل 5 دقائق',
+  '15 min before': 'قبل 15 دقيقة',
+  '30 min before': 'قبل 30 دقيقة',
+  '1 hour before': 'قبل ساعة',
+  'Morning summary': 'ملخص الصباح',
+  'How many tasks and habits you have today.': 'عدد المهام والعادات لديك اليوم.',
+  'Evening habit reminder': 'تذكير العادات المسائي',
+  'Lists habits not yet done today.': 'يعرض العادات التي لم تُنجز بعد اليوم.',
+  'On': 'تشغيل',
+  'Times use this device\'s time zone (': 'تستخدم الأوقات المنطقة الزمنية لهذا الجهاز (',
+  '). Settings apply to all your devices.': '). تنطبق الإعدادات على كل أجهزتك.',
+  'On iPhone and iPad, tap Share, then “Add to Home Screen”. Open Momentum from your home screen to turn on notifications.': 'على iPhone وiPad، اضغط مشاركة ثم «إضافة إلى الشاشة الرئيسية». افتح Momentum من الشاشة الرئيسية لتفعيل الإشعارات.',
+  'This browser does not support push notifications. Try Chrome, Edge, Firefox or Safari.': 'هذا المتصفح لا يدعم الإشعارات. جرّب Chrome أو Edge أو Firefox أو Safari.',
+  'Notifications are blocked for this site. Allow them in your browser\'s site settings, then reload the page.': 'الإشعارات محظورة لهذا الموقع. اسمح بها من إعدادات الموقع في متصفحك ثم أعد تحميل الصفحة.',
+  'Could not save notification settings.': 'تعذّر حفظ إعدادات الإشعارات.',
+  'Notifications were not allowed.': 'لم يُسمح بالإشعارات.',
+  'Could not turn on notifications.': 'تعذّر تفعيل الإشعارات.',
+  'Notifications turned on': 'تم تفعيل الإشعارات',
+  'Notifications turned off on this device': 'تم إيقاف الإشعارات على هذا الجهاز',
+  'Test notification sent': 'تم إرسال إشعار تجريبي',
+  'Could not send a test notification. Try turning notifications off and on again.': 'تعذّر إرسال إشعار تجريبي. جرّب إيقاف الإشعارات ثم تفعيلها مجددًا.',
+  'Calendar link': 'رابط التقويم',
+  'A private link that shows your tasks in Google Calendar, Apple Calendar or Outlook and keeps them updated.': 'رابط خاص يعرض مهامك في تقويم Google أو Apple أو Outlook ويبقيها محدّثة.',
+  'Get my calendar link': 'احصل على رابط التقويم',
+  'Your private calendar link': 'رابط تقويمك الخاص',
+  'Copy': 'نسخ',
+  'Add to Google Calendar': 'أضف إلى تقويم Google',
+  'Add to Apple Calendar / Outlook': 'أضف إلى تقويم Apple / Outlook',
+  'Anyone with this link can see your tasks, so keep it private. Calendar apps refresh subscribed calendars every few hours (Google can take up to a day). In Outlook on the web, choose Add calendar → Subscribe from web and paste the link.': 'يمكن لأي شخص لديه هذا الرابط رؤية مهامك، فاحتفظ به سرًا. تُحدّث تطبيقات التقويم التقاويم المشترَك بها كل بضع ساعات (قد يستغرق Google يومًا). في Outlook على الويب اختر إضافة تقويم ← الاشتراك من الويب والصق الرابط.',
+  'Reset link': 'إعادة تعيين الرابط',
+  'Stops the old link from working. You will need to add the new one again.': 'يوقف عمل الرابط القديم. ستحتاج إلى إضافة الرابط الجديد مجددًا.',
+  'Reset calendar link?': 'إعادة تعيين رابط التقويم؟',
+  'The current link will stop working everywhere you added it.': 'سيتوقف الرابط الحالي عن العمل في كل مكان أضفته فيه.',
+  'Could not create a calendar link.': 'تعذّر إنشاء رابط التقويم.',
+  'Calendar link reset': 'تمت إعادة تعيين رابط التقويم',
+  'Link copied': 'تم نسخ الرابط',
+  'Press Ctrl+C (or ⌘C) to copy': 'اضغط Ctrl+C (أو ⌘C) للنسخ',
+  'Loading…': 'جارٍ التحميل…',
   'Synced to your account': 'متزامن مع حسابك',
   'Your data is saved in the cloud and available on any device.': 'بياناتك محفوظة في السحابة ومتاحة على أي جهاز.',
   'Offline': 'غير متصل',
@@ -2972,7 +3038,7 @@ const AR = {
   'Your data': 'بياناتك', 'Export backup': 'تصدير نسخة احتياطية', 'Export': 'تصدير', 'Import backup': 'استيراد نسخة احتياطية', 'Import': 'استيراد',
   'Replace current data with a previously exported file. You will be asked to confirm.': 'استبدل البيانات الحالية بملف صُدّر سابقًا. سيُطلب منك التأكيد.',
   'Add ready-made habits for English, study, design and fitness.': 'أضف عادات جاهزة للإنجليزية والدراسة والتصميم واللياقة.', 'Choose habits': 'اختر العادات',
-  'Reset all data': 'إعادة تعيين كل البيانات', 'Permanently delete everything stored in this browser.': 'احذف نهائيًا كل ما هو مخزّن في هذا المتصفح.', 'Reset': 'إعادة تعيين',
+  'Reset all data': 'إعادة تعيين كل البيانات', 'Permanently delete all your tasks, habits and reviews.': 'احذف نهائيًا كل مهامك وعاداتك ومراجعاتك.', 'Reset': 'إعادة تعيين',
   'Reset all data?': 'إعادة تعيين كل البيانات؟', 'All tasks, habits, history, reviews and settings in this browser will be permanently deleted. Export a backup first if you might want them back.': 'ستُحذف نهائيًا كل المهام والعادات والسجل والمراجعات والإعدادات في هذا المتصفح. صدّر نسخة احتياطية أولًا إن كنت قد تحتاجها.',
   'Delete everything': 'حذف كل شيء', 'Backup downloaded': 'تم تنزيل النسخة الاحتياطية', 'Backup restored': 'تمت استعادة النسخة الاحتياطية', 'All data was reset': 'تمت إعادة تعيين كل البيانات',
   'Replace all current data?': 'استبدال كل البيانات الحالية؟', 'Replace data': 'استبدال البيانات', 'The backup contains:': 'تحتوي النسخة الاحتياطية على:',
@@ -3027,7 +3093,7 @@ const PAT = [
   [/^Log out \((.+)\)$/, n => `تسجيل الخروج (${iso(n)})`],
   [/^Account: (.+)$/, n => `الحساب: ${iso(n)}`, true],
   [/^Too many incorrect attempts\. Try again in (\d+) seconds\.$/, n => `محاولات خاطئة كثيرة. حاول مجددًا بعد ${plAr(n, 'second')}.`],
-  [/^Everything lives in this browser \(about (\d+) KB\)\. Use a backup to move it to another browser or computer\.$/, n => `كل شيء موجود في هذا المتصفح (حوالي ${n} ك.ب). استخدم نسخة احتياطية لنقله إلى متصفح أو حاسوب آخر.`],
+  [/^Your data is synced to your account \(about (\d+) KB\)\. Export a backup to keep your own copy\.$/, n => `بياناتك متزامنة مع حسابك (حوالي ${n} ك.ب). صدّر نسخة احتياطية لتحتفظ بنسختك الخاصة.`],
   [/^Download all tasks, habits, history and reviews as JSON\.(?: Last export: (.+)\.)?$/, d => `نزّل كل المهام والعادات والسجل والمراجعات بصيغة JSON.${d ? ` آخر تصدير: ${d}.` : ''}`],
   [/^created (.+)$/, d => `أُنشئ في ${d}`],
   [/^Current streak \((.+)\)$/, u => `السلسلة الحالية (${tr(u)})`],
@@ -3159,7 +3225,7 @@ function setLang(l) {
   applyLang();
   if (LANG === 'ar') startTranslating(); else stopTranslating();
   if (typeof closeModal === 'function' && $('#modal') && $('#modal').open) closeModal();
-  if (currentUser) { render(); } else { renderAuth(authMode, (($('input[name=email]', $('#auth')) || {}).value) || ''); }
+  if (currentUser) { syncDevicePrefs(); render(); } else { renderAuth(authMode, (($('input[name=email]', $('#auth')) || {}).value) || ''); }
 }
 actions['set-lang'] = el => setLang(el.dataset.v);
 
@@ -3293,6 +3359,176 @@ function setSyncStatus(s) {
 const syncCardHtml = () => syncStatus === 'error'
   ? '<strong>Offline</strong>Changes are kept on this device and will sync when you are back online.'
   : '<strong>Synced to your account</strong>Your data is saved in the cloud and available on any device.';
+
+/* ==========================================================================
+   27b. NOTIFICATIONS + CALENDAR FEED
+   - Push: this device subscribes with the server's VAPID key; the subscription is
+     stored in momentum_push_subscriptions. A Supabase job sends reminders every minute.
+   - Calendar: a private, revocable .ics link served by the momentum-calendar function.
+   ========================================================================== */
+const FN_URL = SUPABASE_URL + '/functions/v1';
+const DEFAULT_PREFS = { task_lead_min: 15, morning_time: '08:00', evening_time: '20:00' };
+const LEADS = [[-1, 'Off'], [0, 'At start time'], [5, '5 min before'], [15, '15 min before'], [30, '30 min before'], [60, '1 hour before']];
+let notify = { loaded: false, loading: false, prefs: { ...DEFAULT_PREFS }, sub: null, calToken: null };
+let swReg = null;
+
+const localTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch (e) { return 'UTC'; } };
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isStandalone = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+function b64urlToBytes(s) {
+  const b = atob((s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(b, c => c.charCodeAt(0));
+}
+async function getSwReg() {
+  if (!('serviceWorker' in navigator)) return null;
+  try { swReg = swReg || await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready; return swReg; }
+  catch (e) { console.error('Momentum: service worker failed', e); return null; }
+}
+
+/** Keeps the server's copy of this user's time zone and language current (used by reminders and the calendar). */
+function syncDevicePrefs() {
+  if (!sb || !currentUser) return;
+  sb.from('momentum_notify_prefs').upsert({ user_id: currentUser.id, tz: localTz(), lang: LANG, updated_at: new Date().toISOString() })
+    .then(({ error }) => { if (error) console.error('Momentum: prefs sync failed', error); });
+}
+async function savePrefs(patch) {
+  const { error } = await sb.from('momentum_notify_prefs').upsert({ user_id: currentUser.id, tz: localTz(), lang: LANG, ...notify.prefs, ...patch, updated_at: new Date().toISOString() });
+  if (error) { console.error(error); toast('Could not save notification settings.', 'error'); return false; }
+  Object.assign(notify.prefs, patch);
+  return true;
+}
+
+async function loadNotify() {
+  if (notify.loaded || notify.loading || !sb || !currentUser) return;
+  notify.loading = true;
+  try {
+    const [{ data }, reg] = await Promise.all([
+      sb.from('momentum_notify_prefs').select('task_lead_min, morning_time, evening_time').maybeSingle(),
+      pushSupported() ? getSwReg() : null,
+    ]);
+    if (data) notify.prefs = { ...DEFAULT_PREFS, ...data };
+    notify.sub = reg ? await reg.pushManager.getSubscription() : null;
+    notify.loaded = true;
+  } catch (e) { console.error('Momentum: could not load notification settings', e); }
+  finally { notify.loading = false; renderNotify(); }
+}
+
+function pushStatusHTML() {
+  if (!pushSupported()) {
+    return isIOS() && !isStandalone()
+      ? `<div class="auth-note">${icon('alert', 'sm')}<span>On iPhone and iPad, tap Share, then “Add to Home Screen”. Open Momentum from your home screen to turn on notifications.</span></div>`
+      : `<div class="auth-note">${icon('alert', 'sm')}<span>This browser does not support push notifications. Try Chrome, Edge, Firefox or Safari.</span></div>`;
+  }
+  if (Notification.permission === 'denied') {
+    return `<div class="auth-note">${icon('alert', 'sm')}<span>Notifications are blocked for this site. Allow them in your browser's site settings, then reload the page.</span></div>`;
+  }
+  const on = !!notify.sub && Notification.permission === 'granted';
+  return `<div class="set-row"><div class="sr-text"><b>Push notifications on this device</b><span>${on ? 'On. Reminders arrive even when Momentum is closed.' : 'Off. Turn on to get reminders even when Momentum is closed.'}</span></div>
+    <div class="row">${on
+      ? `<button class="btn" type="button" data-action="push-test">${icon('check', 'sm')}Send test</button><button class="btn" type="button" data-action="push-off">Turn off</button>`
+      : `<button class="btn primary" type="button" data-action="push-on">Turn on</button>`}</div></div>`;
+}
+
+function renderNotify() {
+  const el = $('#notify-body');
+  if (!el) return;
+  if (!notify.loaded) { el.innerHTML = `<p class="muted"><span class="spin"></span> Loading…</p>`; return; }
+  const p = notify.prefs, timeRow = (key, label, hint) => `<div class="set-row"><div class="sr-text"><b>${label}</b><span>${hint}</span></div>
+    <div class="row"><label class="check-row" style="margin:0"><input type="checkbox" data-change="np-toggle" data-k="${key}" ${p[key] ? 'checked' : ''}> On</label>
+    <input class="input" type="time" value="${esc(p[key] || (key === 'morning_time' ? '08:00' : '20:00'))}" data-change="np-time" data-k="${key}" ${p[key] ? '' : 'disabled'} aria-label="${label}" style="width:130px"></div></div>`;
+  el.innerHTML = `${pushStatusHTML()}
+    <div class="set-row"><div class="sr-text"><b>Task reminders</b><span>For tasks that have a time.</span></div>
+      <select class="select" style="width:auto;min-width:180px" aria-label="Task reminders" data-change="np-lead">${LEADS.map(([v, l]) => `<option value="${v}" ${p.task_lead_min === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    ${timeRow('morning_time', 'Morning summary', 'How many tasks and habits you have today.')}
+    ${timeRow('evening_time', 'Evening habit reminder', 'Lists habits not yet done today.')}
+    <p class="faint" style="font-size:12.5px;margin-top:var(--s2)">Times use this device's time zone (<bdi translate="no">${esc(localTz())}</bdi>). Settings apply to all your devices.</p>`;
+  renderCal();
+}
+
+function renderCal() {
+  const el = $('#cal-body');
+  if (!el) return;
+  if (!notify.calToken) {
+    el.innerHTML = `<div class="set-row"><div class="sr-text"><b>Calendar link</b><span>A private link that shows your tasks in Google Calendar, Apple Calendar or Outlook and keeps them updated.</span></div>
+      <button class="btn primary" type="button" data-action="cal-link">${icon('calendar', 'sm')}Get my calendar link</button></div>`;
+    return;
+  }
+  const url = `${FN_URL}/momentum-calendar?token=${notify.calToken}`, webcal = url.replace(/^https:/, 'webcal:');
+  el.innerHTML = `<div class="field" style="margin-top:var(--s2)"><label for="cal-url">Your private calendar link</label>
+      <div class="row"><input class="input" id="cal-url" type="text" readonly value="${esc(url)}" style="flex:1;min-width:0" translate="no" dir="ltr"><button class="btn" type="button" data-action="cal-copy">Copy</button></div></div>
+    <div class="row" style="margin-top:var(--s3);flex-wrap:wrap">
+      <a class="btn" href="https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcal)}" target="_blank" rel="noopener">Add to Google Calendar</a>
+      <a class="btn" href="${esc(webcal)}">Add to Apple Calendar / Outlook</a></div>
+    <p class="faint" style="font-size:12.5px;margin-top:var(--s3)">Anyone with this link can see your tasks, so keep it private. Calendar apps refresh subscribed calendars every few hours (Google can take up to a day). In Outlook on the web, choose Add calendar → Subscribe from web and paste the link.</p>
+    <div class="set-row"><div class="sr-text"><b>Reset link</b><span>Stops the old link from working. You will need to add the new one again.</span></div><button class="btn" type="button" data-action="cal-link" data-reset="1">${icon('reset', 'sm')}Reset</button></div>`;
+}
+
+actions['push-on'] = async el => {
+  el.disabled = true;
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { toast('Notifications were not allowed.', 'error'); return; }
+    const reg = await getSwReg();
+    if (!reg) throw new Error('no service worker');
+    const { data: key, error: kErr } = await sb.rpc('momentum_vapid_public_key');
+    if (kErr || !key) throw kErr || new Error('no key');
+    let sub = await reg.pushManager.getSubscription();
+    if (sub) await sub.unsubscribe();   // start clean, e.g. after a key change
+    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlToBytes(key) });
+    const j = sub.toJSON();
+    const { error } = await sb.from('momentum_push_subscriptions').upsert({ endpoint: j.endpoint, user_id: currentUser.id, p256dh: j.keys.p256dh, auth: j.keys.auth, user_agent: navigator.userAgent.slice(0, 300) });
+    if (error) throw error;
+    await savePrefs({});
+    notify.sub = sub;
+    toast('Notifications turned on');
+  } catch (e) { console.error(e); toast('Could not turn on notifications.', 'error'); }
+  finally { renderNotify(); }
+};
+async function removeDeviceSub() {
+  const sub = notify.sub || (swReg && await swReg.pushManager.getSubscription().catch(() => null));
+  if (!sub) return;
+  const endpoint = sub.endpoint;
+  await sub.unsubscribe().catch(() => {});
+  if (sb) await sb.from('momentum_push_subscriptions').delete().eq('endpoint', endpoint).then(() => {}, () => {});
+  notify.sub = null;
+}
+actions['push-off'] = async el => { el.disabled = true; await removeDeviceSub(); renderNotify(); toast('Notifications turned off on this device'); };
+actions['push-test'] = async el => {
+  el.disabled = true;
+  try {
+    const { data: { session } } = await sb.auth.getSession();
+    const r = await fetch(`${FN_URL}/momentum-push`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ action: 'test' }) });
+    const j = await r.json();
+    if (!r.ok || !j.sent) throw new Error(j.error || 'not sent');
+    toast('Test notification sent');
+  } catch (e) { console.error(e); toast('Could not send a test notification. Try turning notifications off and on again.', 'error'); }
+  finally { el.disabled = false; }
+};
+changes['np-lead'] = el => savePrefs({ task_lead_min: +el.value });
+changes['np-toggle'] = async el => {
+  const k = el.dataset.k, t = $(`input[type=time][data-k="${k}"]`);
+  if (await savePrefs({ [k]: el.checked ? (t.value || (k === 'morning_time' ? '08:00' : '20:00')) : null })) t.disabled = !el.checked;
+  else el.checked = !el.checked;
+};
+changes['np-time'] = el => { if (/^\d\d:\d\d$/.test(el.value)) savePrefs({ [el.dataset.k]: el.value }); };
+
+actions['cal-link'] = async el => {
+  const reset = el.dataset.reset === '1';
+  if (reset && !(await confirmDialog({ title: 'Reset calendar link?', message: 'The current link will stop working everywhere you added it.', confirmLabel: 'Reset link', danger: true }))) return;
+  el.disabled = true;
+  const { data, error } = await sb.rpc('momentum_calendar_token', { reset });
+  el.disabled = false;
+  if (error || !data) { console.error(error); toast('Could not create a calendar link.', 'error'); return; }
+  syncDevicePrefs();
+  notify.calToken = data; renderCal();
+  if (reset) toast('Calendar link reset');
+};
+actions['cal-copy'] = async () => {
+  const i = $('#cal-url');
+  try { await navigator.clipboard.writeText(i.value); toast('Link copied'); }
+  catch (e) { i.focus(); i.select(); toast('Press Ctrl+C (or ⌘C) to copy'); }
+};
 
 /* ==========================================================================
    28. AUTH SCREEN
@@ -3479,6 +3715,7 @@ actions['user-menu'] = el => openMenu(el, [
 actions.logout = async () => {
   const name = currentUser && currentUser.name;
   clearTimeout(pushTimer); await pushCloud();
+  await removeDeviceSub();   // this device should not get the next user's reminders
   if (sb) await sb.auth.signOut({ scope: 'local' }).catch(() => {});
   leaveApp(); renderAuth('login', currentUserEmailForLogin);
   toast(name ? `Logged out. See you soon, ${name.split(' ')[0]}.` : 'Logged out');
@@ -3522,6 +3759,7 @@ forms['acct-delete'] = async f => {
   const pw = String(new FormData(f).get('pw') || ''), err = $('#da-err');
   const bad = await checkPassword(pw);
   if (bad) { err.textContent = bad === 'Incorrect email or password.' ? 'Incorrect password.' : bad; err.hidden = false; return; }
+  await removeDeviceSub();
   const { error } = await sb.rpc('momentum_delete_me').catch(e => ({ error: e }));
   if (error) { err.textContent = authMsg(error); err.hidden = false; return; }
   const email = currentUser.email, k = STORE_KEY;
@@ -3552,12 +3790,14 @@ function enterApp(user) {
   lastPage = null;
   render();
   if (storageProblem) { toast(storageProblem, 'error'); storageProblem = ''; }
+  syncDevicePrefs();
   pullCloud(true).catch(e => { console.error('Momentum: cloud load failed', e); setSyncStatus('error'); });   // …then the cloud copy
 }
 function leaveApp() {
   currentUserEmailForLogin = currentUser ? currentUser.email : '';
   kv.del('local', SESSION_KEY);
   currentUser = null; STORE_KEY = null; S = defaultState(); lastPage = null;
+  notify = { loaded: false, loading: false, prefs: { ...DEFAULT_PREFS }, sub: null, calToken: null };
   closeMenu(); closeModal();
   $('#view').innerHTML = ''; $('#sidebar').innerHTML = '';
   try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { location.hash = ''; }
@@ -3585,6 +3825,7 @@ async function boot() {
   });
   window.addEventListener('online', () => { if (currentUser) pullCloud(false).catch(() => {}); });
   if (!storageOK) $('#banner').innerHTML = `<div class="banner" role="alert">${icon('alert')}<span>Your browser is blocking local storage. Your data still syncs to your account, but you will need to log in again each time you open this page.</span></div>`;
+  if ('serviceWorker' in navigator) getSwReg();   // enables push and "install app"
   if (!sb) { renderAuth('login'); return; }
   sb.auth.onAuthStateChange((event, session) => {
     // Run outside the callback: Supabase calls made inside it can deadlock.
